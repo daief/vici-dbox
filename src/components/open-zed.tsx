@@ -2,7 +2,14 @@ import { Action, ActionPanel, Color, getApplications, Icon, List, open } from '@
 import { useMemoizedFn, useRequest } from 'ahooks';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import { loadCodeProjects, loadZedRecentProjects, useFuse, useRecentItems, type ILocalProject } from '../cmn';
+import {
+  getWorkspaceFolders,
+  loadCodeProjects,
+  loadZedRecentProjects,
+  useFuse,
+  useRecentItems,
+  type ILocalProject,
+} from '../cmn';
 import { useMemo } from 'react';
 
 const execFileAsync = promisify(execFile);
@@ -93,6 +100,11 @@ export function OpenZedCommand({ actionTitle }: OpenZedCommandProps) {
     if (project.source === 'zed' || project.extraPaths?.length) {
       // Zed CLI 接受多个根目录，等价于在 Zed 里打开一个多根 workspace。
       await execFileAsync('zed', [project.path, ...(project.extraPaths || [])]);
+    } else if (project.isWorkspace) {
+      // Zed 不认识 .code-workspace，按文件里声明的根目录分别打开。
+      const folders = await getWorkspaceFolders(project.path);
+      if (!folders.length) return;
+      await execFileAsync('zed', folders);
     } else {
       const applications = await getApplications(project.path).catch(() => []);
       const targetApplication = applications.find(candidate => candidate.name.toLowerCase() === 'zed');

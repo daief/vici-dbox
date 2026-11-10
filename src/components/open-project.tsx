@@ -1,11 +1,8 @@
 import { Action, ActionPanel, getApplications, Icon, List, open } from '@vicinae/api';
 import { useMemoizedFn, useRequest } from 'ahooks';
-import { execFile } from 'child_process';
-import { promisify } from 'util';
-import { getWorkspaceFolders, loadCodeProjects, type ILocalProject, useFuse, useRecentItems } from '../cmn';
+import { loadCodeProjects, type ILocalProject, useFuse, useRecentItems } from '../cmn';
 import { useMemo } from 'react';
 
-const execFileAsync = promisify(execFile);
 const RecentProjectsKey = 'open-project/recent-projects';
 const MaxRecentProjectCount = 5;
 
@@ -13,8 +10,6 @@ export interface OpenProjectCommandProps {
   application: string;
   actionTitle: string;
 }
-
-const quoteNushellArgument = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
 export function OpenProjectCommand({ application, actionTitle }: OpenProjectCommandProps) {
   const { data: allProjects = [], loading: isLoading } = useRequest(loadCodeProjects);
@@ -42,17 +37,11 @@ export function OpenProjectCommand({ application, actionTitle }: OpenProjectComm
   const openProject = useMemoizedFn(async (project: ILocalProject) => {
     addRecentProject(project);
 
-    if (project.isWorkspace) {
-      const folders = await getWorkspaceFolders(project.path);
-      if (!folders.length) return;
-      await execFileAsync('nu', ['-c', `zed ${folders.map(quoteNushellArgument).join(' ')}`]);
-    } else {
-      const applications = await getApplications(project.path).catch(() => []);
-      const targetApplication = applications.find(
-        candidate => candidate.name.toLowerCase() === application.toLowerCase(),
-      );
-      await open(project.path, targetApplication);
-    }
+    const applications = await getApplications(project.path).catch(() => []);
+    const targetApplication = applications.find(
+      candidate => candidate.name.toLowerCase() === application.toLowerCase(),
+    );
+    await open(project.path, targetApplication);
   });
 
   const renderProjectItem = (project: ILocalProject) => (
