@@ -11,6 +11,7 @@ import { textToFileCommand } from './sub-commands/text-to-file';
 import { pathConverterCommand } from './sub-commands/path-converter';
 import { gitCloneCommand } from './sub-commands/git-clone';
 import { calendarCommand } from './sub-commands/calendar';
+import { keroCommand } from './sub-commands/kero';
 
 const baseMenuItems: ISubCommandConfig[] = [
   openVscodeCommand,
@@ -19,6 +20,7 @@ const baseMenuItems: ISubCommandConfig[] = [
   pathConverterCommand,
   gitCloneCommand,
   calendarCommand,
+  keroCommand,
   ...quickOpenUrlCommands,
 ];
 
