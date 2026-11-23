@@ -1,4 +1,5 @@
 import { execFile } from 'child_process';
+import * as path from 'path';
 import { promisify } from 'util';
 
 const execFileAsync = promisify(execFile);
@@ -49,8 +50,33 @@ export const loadKeroProjects = async () => {
 export const focusKeroSession = (sessionId: string) => execFileAsync('kero', ['focus', sessionId]);
 
 /** 在项目里开一个会话，并让应用显示它。 */
-export const newKeroProjectSession = (projectId: string) =>
-  execFileAsync('kero', ['new', '-p', projectId, '-f']);
+export const newKeroProjectSession = (projectId: string) => execFileAsync('kero', ['new', '-p', projectId, '-f']);
+
+const normalizeDir = (dir: string) => {
+  const resolved = path.resolve(dir);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+};
+
+/**
+ * 跳转到目录对应的 kero 项目：有会话就聚焦最近的，没有会话就在项目里开一个。
+ * 目录还不是 kero 项目时，`kero new -d` 会按目录自动注册项目。
+ */
+export const openKeroProject = async (dir: string) => {
+  const target = normalizeDir(dir);
+  const project = (await loadKeroProjects()).find(candidate => normalizeDir(candidate.dir) === target);
+
+  if (!project) {
+    await execFileAsync('kero', ['new', '-d', dir, '-f']);
+    return;
+  }
+
+  const latestSession = project.sessions[0];
+  if (latestSession) {
+    await focusKeroSession(latestSession.id);
+  } else {
+    await newKeroProjectSession(project.id);
+  }
+};
 
 /** 切换只在应用内生效，系统层面另外把 kero 的窗口提到前台。 */
 export const activateKeroApp = async () => {

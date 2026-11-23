@@ -4,8 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { useFuse, useRecentItems } from './cmn';
 import { ISubCommandConfig } from './i/command';
-import { openVscodeCommand } from './sub-commands/open-vscode';
-import { openZedCommand } from './sub-commands/open-zed';
+import { projectsCommand } from './sub-commands/projects';
 import { quickOpenUrlCommands } from './sub-commands/quick-open-url';
 import { textToFileCommand } from './sub-commands/text-to-file';
 import { pathConverterCommand } from './sub-commands/path-converter';
@@ -14,8 +13,7 @@ import { calendarCommand } from './sub-commands/calendar';
 import { keroCommand } from './sub-commands/kero';
 
 const baseMenuItems: ISubCommandConfig[] = [
-  openVscodeCommand,
-  openZedCommand,
+  projectsCommand,
   textToFileCommand,
   pathConverterCommand,
   gitCloneCommand,
