@@ -289,8 +289,8 @@ export function ProjectsCommand() {
       icon={Icon.Layers}
       actions={
         <ActionPanel>
-          <Action title="Open In Zed" icon={Icon.ArrowRight} onAction={() => openInZed(selectedItems)} />
           <Action title="Open In Winc" icon={Icon.AppWindow} onAction={() => openInWinc(selectedItems)} />
+          <Action title="Open In Zed" icon={Icon.ArrowRight} onAction={() => openInZed(selectedItems)} />
           <Action.CopyToClipboard
             title="Copy Paths"
             content={quotePaths(selectedPaths)}
@@ -329,8 +329,8 @@ export function ProjectsCommand() {
         ]}
         actions={
           <ActionPanel>
-            <Action title="Open In Zed" icon={Icon.ArrowRight} onAction={() => openInZed([project])} />
             <Action title="Open In Winc" icon={Icon.AppWindow} onAction={() => openInWinc([project])} />
+            <Action title="Open In Zed" icon={Icon.ArrowRight} onAction={() => openInZed([project])} />
             {project.paths.length === 1 && !project.isWorkspace ? (
               <Action title="Open In Kero" icon={Icon.Terminal} onAction={() => openInKero(project)} />
             ) : null}
