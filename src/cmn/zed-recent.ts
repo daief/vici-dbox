@@ -63,12 +63,24 @@ export const loadZedRecentProjects = (): IZedRecentProject[] => {
   if (!dbDir) return [];
 
   let rows: IZedWorkspaceRow[];
+  let separator = '\n';
   try {
     const db = new DatabaseSync(path.join(dbDir, 'db.sqlite'), { readOnly: true });
+    // 表结构随 Zed 版本变化：新版把根目录存在逗号分隔的 local_paths_array，旧版是换行分隔的 paths。
+    const columns = new Set(
+      (db.prepare('PRAGMA table_info(workspaces)').all() as unknown as { name: string }[]).map(column => column.name),
+    );
+    const pathsColumn = columns.has('paths') ? 'paths' : 'local_paths_array';
+    const orderColumn = columns.has('paths_order') ? 'paths_order' : 'local_paths_order_array';
+    // 远端项目没有本地路径：旧库记 remote_connection_id，新库记 ssh_project_id。
+    const remoteColumn = columns.has('remote_connection_id') ? 'remote_connection_id' : 'ssh_project_id';
+    if (!columns.has(pathsColumn)) return [];
+    separator = pathsColumn === 'paths' ? '\n' : ',';
     rows = db
       .prepare(
-        `SELECT paths, paths_order FROM workspaces
-         WHERE paths IS NOT NULL AND remote_connection_id IS NULL
+        `SELECT ${pathsColumn} AS paths, ${columns.has(orderColumn) ? orderColumn : 'NULL'} AS paths_order
+         FROM workspaces
+         WHERE ${pathsColumn} IS NOT NULL AND ${columns.has(remoteColumn) ? remoteColumn : 'NULL'} IS NULL
          ORDER BY timestamp DESC`,
       )
       .all() as unknown as IZedWorkspaceRow[];
@@ -79,7 +91,7 @@ export const loadZedRecentProjects = (): IZedRecentProject[] => {
 
   const workspaces: string[][] = rows.map(row => {
     // 与 PathList::deserialize 一致：paths 已按字典序存储，order 记录原始顺序。
-    const sortedPaths = (row.paths || '').split('\n').filter(Boolean);
+    const sortedPaths = (row.paths || '').split(separator).filter(Boolean);
     const order = (row.paths_order || '')
       .split(',')
       .map(Number)

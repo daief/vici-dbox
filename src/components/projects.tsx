@@ -11,7 +11,10 @@ import {
   Toast,
 } from '@vicinae/api';
 import { useMemoizedFn, useRequest } from 'ahooks';
-import { execFile } from 'child_process';
+import { execFile, spawn } from 'child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { basename, dirname, join, resolve } from 'path';
 import { useMemo, useState } from 'react';
 import { promisify } from 'util';
 import { uniq } from 'es-toolkit';
@@ -51,6 +54,67 @@ const getIdentity = (paths: string[]) => paths.toSorted().join('\n');
 
 /** 每条路径单独加引号，多个用空格连接，方便直接粘进终端。 */
 const quotePaths = (paths: string[]) => paths.map(target => `"${target}"`).join(' ');
+
+const isWindows = process.platform === 'win32';
+
+/** 经 cmd.exe 传参时，路径里的空格必须由调用方加引号。 */
+const quoteTarget = (target: string) => `"${target.replace(/"/g, '""')}"`;
+
+/**
+ * winc 的项目名只由项目文件名决定（`display_name(file)`，项目文件里没有项目名的字段），
+ * 因此文件名取各目录名用 ` + ` 连接；过长时截断。
+ */
+const wincProjectName = (paths: string[]) => {
+  const chars = Array.from(paths.map(target => basename(target)).join(' + '));
+  return chars.length > 120 ? `${chars.slice(0, 117).join('')}...` : chars.join('');
+};
+
+/** 已有项目文件是否列着同一组目录（winc 可能已把路径改写成相对路径）。 */
+const listsSameFolders = (file: string, paths: string[]) => {
+  if (!existsSync(file)) return false;
+  try {
+    const { folders } = JSON.parse(readFileSync(file, 'utf8')) as { folders?: { path?: string }[] };
+    const listed = (folders ?? []).map(folder => resolve(dirname(file), folder.path ?? ''));
+    return listed.length === paths.length && listed.every((path, index) => path === resolve(paths[index]));
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * 把多目录写成一个临时 .winc-project 并返回其路径：winc 一次只能开一个目录，
+ * 项目文件里的第一项是打开的目录、其余是附加目录，同一窗口多根只能靠它。
+ * 同名文件已属于另一组目录时加序号，重复打开同一组目录复用同一个文件。
+ */
+const writeWincProject = (paths: string[]) => {
+  const dir = join(tmpdir(), 'dbox-winc');
+  mkdirSync(dir, { recursive: true });
+  const content = `${JSON.stringify({ folders: paths.map(path => ({ path })) }, undefined, 4)}\n`;
+  const name = wincProjectName(paths);
+  for (let index = 1; ; index += 1) {
+    const file = join(dir, `${name}${index === 1 ? '' : ` (${index})`}.winc-project`);
+    if (existsSync(file) && !listsSameFolders(file, paths)) continue;
+    writeFileSync(file, content);
+    return file;
+  }
+};
+
+/**
+ * 用 winc 打开一个目录或项目文件，返回失败说明（成功时 undefined）。
+ * stdio 必须 ignore：winc 会继承管道句柄，捕获输出会让等待阻塞到编辑器关闭。
+ */
+const launchWinc = (target: string) => {
+  const { promise, resolve } = Promise.withResolvers<string | undefined>();
+  const child = spawn('winc', isWindows ? [quoteTarget(target)] : [target], {
+    shell: isWindows,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  child.on('error', error => resolve(error.message));
+  child.on('exit', code => resolve(code ? `winc 退出码 ${code}，检查 PATH 里是否有 winc` : undefined));
+  child.unref();
+  return promise;
+};
 
 export function ProjectsCommand() {
   const { data: codeProjects = [], loading: isLoading } = useRequest(loadCodeProjects);
@@ -175,6 +239,18 @@ export function ProjectsCommand() {
     await execFileAsync('zed', targets);
   });
 
+  const openInWinc = useMemoizedFn(async (items: ProjectItem[]) => {
+    const targets = await resolveOpenPaths(items);
+    if (!targets.length) return;
+
+    recordRecent(items);
+    setSelectedIds(new Set());
+
+    const failure = await launchWinc(targets.length === 1 ? targets[0] : writeWincProject(targets));
+    if (!failure) return;
+    await showToast({ style: Toast.Style.Failure, title: 'Cannot open in Winc', message: failure });
+  });
+
   const copyPaths = useMemoizedFn((items: ProjectItem[]) => {
     recordRecent(items);
     setSelectedIds(new Set());
@@ -214,6 +290,7 @@ export function ProjectsCommand() {
       actions={
         <ActionPanel>
           <Action title="Open In Zed" icon={Icon.ArrowRight} onAction={() => openInZed(selectedItems)} />
+          <Action title="Open In Winc" icon={Icon.AppWindow} onAction={() => openInWinc(selectedItems)} />
           <Action.CopyToClipboard
             title="Copy Paths"
             content={quotePaths(selectedPaths)}
@@ -253,6 +330,7 @@ export function ProjectsCommand() {
         actions={
           <ActionPanel>
             <Action title="Open In Zed" icon={Icon.ArrowRight} onAction={() => openInZed([project])} />
+            <Action title="Open In Winc" icon={Icon.AppWindow} onAction={() => openInWinc([project])} />
             {project.paths.length === 1 && !project.isWorkspace ? (
               <Action title="Open In Kero" icon={Icon.Terminal} onAction={() => openInKero(project)} />
             ) : null}
