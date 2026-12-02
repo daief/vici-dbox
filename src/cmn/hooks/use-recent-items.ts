@@ -11,5 +11,9 @@ export function useRecentItems<T>(key: string, getKey: (item: T) => string, maxI
     });
   });
 
-  return { items, addItem, isIniting };
+  const removeItem = useMemoizedFn((key: string) => {
+    setItems(previous => (previous || []).filter(existing => getKey(existing) !== key));
+  });
+
+  return { items, addItem, removeItem, isIniting };
 }

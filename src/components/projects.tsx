@@ -1,8 +1,10 @@
 import {
   Action,
   ActionPanel,
+  Alert,
   closeMainWindow,
   Color,
+  confirmAlert,
   getApplications,
   Icon,
   List,
@@ -22,8 +24,11 @@ import {
   activateKeroApp,
   getWorkspaceFolders,
   loadCodeProjects,
+  loadWincRecentProjects,
   loadZedRecentProjects,
   openKeroProject,
+  removeWincRecentProject,
+  removeZedRecentProject,
   useFuse,
   useRecentItems,
 } from '../cmn';
@@ -31,7 +36,10 @@ import {
 const execFileAsync = promisify(execFile);
 const RecentProjectsKey = 'projects/recent-projects';
 
-type ProjectSource = 'dir' | 'zed' | 'recent';
+type ProjectSource = 'dir' | 'winc' | 'zed' | 'recent';
+
+/** 目录在前，历史来源在后；同类内按名称排序。 */
+const sourceRank: Record<ProjectSource, number> = { dir: 0, winc: 1, zed: 2, recent: 3 };
 
 interface ProjectItem {
   name: string;
@@ -121,11 +129,22 @@ export function ProjectsCommand() {
   const {
     items: recentProjects,
     addItem: addRecentProject,
+    removeItem: removeRecentProject,
     isIniting: isRecentProjectsIniting,
   } = useRecentItems<StoredProject>(RecentProjectsKey, project => getIdentity(project.paths));
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  /** 已删除的历史项：内存里先隐藏，磁盘上的历史由各来源自己删除。 */
+  const [hiddenHistory, setHiddenHistory] = useState<Set<string>>(() => new Set());
 
   const sourceItems = useMemo<ProjectItem[]>(() => {
+    const wincItems = loadWincRecentProjects().map<ProjectItem>(project => ({
+      name: project.name,
+      paths: project.paths,
+      isWorkspace: false,
+      source: 'winc',
+      isRecent: false,
+      searchText: project.paths.join(' '),
+    }));
     const zedItems = loadZedRecentProjects().map<ProjectItem>(project => {
       const paths = [project.path, ...project.extraPaths];
       return {
@@ -146,7 +165,7 @@ export function ProjectsCommand() {
       searchText: project.path,
     }));
 
-    return [...zedItems, ...dirItems];
+    return [...wincItems, ...zedItems, ...dirItems];
   }, [codeProjects]);
 
   // 等目录扫描和最近记录都就绪后再一次性渲染，避免后到的目录项把焦点挤到下方。
@@ -154,32 +173,37 @@ export function ProjectsCommand() {
     if (isLoading || isRecentProjectsIniting) return [];
 
     const sourceByIdentity = new Map(sourceItems.map(item => [getIdentity(item.paths), item] as const));
-    const recentItems = recentProjects.map<ProjectItem>(stored => {
-      const current = sourceByIdentity.get(getIdentity(stored.paths));
-      return current
-        ? { ...current, isRecent: true }
-        : {
-            name: stored.name,
-            paths: stored.paths,
-            isWorkspace: false,
-            source: 'recent',
-            isRecent: true,
-            searchText: stored.paths.join(' '),
-          };
-    });
+    const recentItems = recentProjects
+      .map<ProjectItem>(stored => {
+        const current = sourceByIdentity.get(getIdentity(stored.paths));
+        return current
+          ? { ...current, isRecent: true }
+          : {
+              name: stored.name,
+              paths: stored.paths,
+              isWorkspace: false,
+              source: 'recent',
+              isRecent: true,
+              searchText: stored.paths.join(' '),
+            };
+      })
+      .filter(item => !hiddenHistory.has(`${item.source}|${getIdentity(item.paths)}`));
 
     const seenIdentities = new Set(recentItems.map(item => getIdentity(item.paths)));
     const rest = sourceItems
       .filter(item => {
         const identity = getIdentity(item.paths);
+        if (hiddenHistory.has(`${item.source}|${identity}`)) return false;
         if (seenIdentities.has(identity)) return false;
         seenIdentities.add(identity);
         return true;
       })
-      .toSorted((a, b) => (a.source === b.source ? a.name.localeCompare(b.name) : a.source === 'dir' ? -1 : 1));
+      .toSorted((a, b) =>
+        a.source === b.source ? a.name.localeCompare(b.name) : sourceRank[a.source] - sourceRank[b.source],
+      );
 
     return [...recentItems, ...rest];
-  }, [isLoading, isRecentProjectsIniting, recentProjects, sourceItems]);
+  }, [isLoading, isRecentProjectsIniting, recentProjects, sourceItems, hiddenHistory]);
 
   const itemsByIdentity = useMemo(
     () => new Map(allProjects.map(item => [getIdentity(item.paths), item])),
@@ -207,6 +231,35 @@ export function ProjectsCommand() {
     const paths = uniq(items.flatMap(item => item.paths));
     if (!paths.length) return;
     addRecentProject({ name: items.length === 1 ? items[0].name : `Composite (${items.length})`, paths });
+  });
+
+  /** 删 winc / zed 自己的历史；dbox 的最近记录也一起清，避免删掉后又被它顶回来。 */
+  const deleteHistoryEntry = useMemoizedFn(async (project: ProjectItem) => {
+    const { source } = project;
+    if (source !== 'winc' && source !== 'zed') return;
+
+    const confirmed = await confirmAlert({
+      title: 'Delete History Entry',
+      message: `${project.name}\n${project.paths.join(', ')}`,
+      primaryAction: { title: 'Delete', style: Alert.ActionStyle.Destructive },
+    });
+    if (!confirmed) return;
+
+    const { removed, appRunning } =
+      source === 'winc' ? removeWincRecentProject(project.paths) : removeZedRecentProject(project.paths);
+    if (!removed) {
+      await showToast({ style: Toast.Style.Failure, title: 'Cannot delete history entry' });
+      return;
+    }
+
+    const identity = getIdentity(project.paths);
+    removeRecentProject(identity);
+    setHiddenHistory(previous => new Set(previous).add(`${source}|${identity}`));
+    await showToast({
+      style: Toast.Style.Success,
+      title: 'Deleted history entry',
+      message: appRunning ? `${source === 'winc' ? 'Winc' : 'Zed'} is running and may restore it.` : undefined,
+    });
   });
 
   const resolveOpenPaths = useMemoizedFn(async (items: ProjectItem[]) => {
@@ -316,14 +369,16 @@ export function ProjectsCommand() {
         key={identity}
         title={`${project.isWorkspace ? '[📂] ' : ''}${project.name}`}
         subtitle={project.paths.join(', ')}
-        icon={project.source === 'zed' ? Icon.Clock : Icon.Folder}
+        icon={project.source === 'zed' || project.source === 'winc' ? Icon.Clock : Icon.Folder}
         keywords={[project.source]}
         accessories={[
           ...(project.source === 'dir'
             ? [{ tag: { value: 'Dir', color: Color.Green } }]
             : project.source === 'zed'
               ? [{ tag: { value: 'Zed History', color: Color.Blue } }]
-              : []),
+              : project.source === 'winc'
+                ? [{ tag: { value: 'Winc History', color: Color.Purple } }]
+                : []),
           ...(project.isRecent ? [{ icon: Icon.Clock, tooltip: 'Recently opened' }] : []),
           ...(isSelected ? [{ icon: Icon.CheckCircle, tooltip: 'Selected' }] : []),
         ]}
@@ -342,6 +397,14 @@ export function ProjectsCommand() {
               content={quotePaths(project.paths)}
               onCopy={() => copyPaths([project])}
             />
+            {project.source === 'zed' || project.source === 'winc' ? (
+              <Action
+                title="Delete History Entry"
+                icon={Icon.Trash}
+                style="destructive"
+                onAction={() => deleteHistoryEntry(project)}
+              />
+            ) : null}
             <Action
               title={isSelected ? 'Deselect' : 'Select'}
               icon={isSelected ? Icon.CheckCircle : Icon.Plus}
