@@ -1,7 +1,7 @@
 {
   "$schema": "https://www.raycast.com/schemas/extension.json",
   "name": "dbox",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "title": "DBox",
   "description": "dbox - all in one toolkit",
   "icon": "logo.png",

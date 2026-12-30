@@ -1,4 +1,4 @@
-import { Action, ActionPanel, Icon, List, showToast, Toast } from '@vicinae/api';
+import { Action, ActionPanel, Detail, Icon, showToast, Toast } from '@vicinae/api';
 import { useRequest } from 'ahooks';
 import { checkForUpdate, UpdateCheckResult } from '../cmn/updater';
 import { ISubCommandConfig } from '../i/command';
@@ -19,36 +19,49 @@ function showResultToast(result: UpdateCheckResult) {
   }
 }
 
-function describeResult(result?: UpdateCheckResult, loading?: boolean): string {
+function formatPublishedAt(publishedAt?: string): string {
+  if (!publishedAt) return 'Unknown';
+  const date = new Date(publishedAt);
+  return Number.isNaN(date.getTime()) ? publishedAt : date.toLocaleString();
+}
+
+function renderDetail(result?: UpdateCheckResult, loading?: boolean): string {
   if (loading || !result) return 'Checking GitHub releases…';
-  switch (result.status) {
-    case 'updated':
-      return `Updated v${result.from} → v${result.to} · Reopen Dbox to apply`;
-    case 'up-to-date':
-      return `v${result.current} · Up to date`;
-    case 'skipped':
-      return result.reason;
-    case 'failed':
-      return result.message;
+  if (result.status === 'up-to-date') {
+    return [
+      `**Current version:** v${result.current}`,
+      `**Latest version:** v${result.latest}`,
+      `**Published:** ${formatPublishedAt(result.publishedAt)}`,
+      '',
+      'Up to date.',
+    ].join('\n');
   }
+  if (result.status === 'updated') {
+    return [
+      `**Current version:** v${result.from}`,
+      `**Target version:** v${result.to}`,
+      `**Published:** ${formatPublishedAt(result.publishedAt)}`,
+      '',
+      'Updated. Reopen Dbox to use the new version.',
+    ].join('\n');
+  }
+  if (result.status === 'skipped') return result.reason;
+  return `Update check failed: ${result.message}`;
 }
 
 function CheckUpdateCommand() {
   const { data, loading, run } = useRequest(checkForUpdate, { onSuccess: showResultToast });
 
   return (
-    <List isLoading={loading} navigationTitle="Check Update">
-      <List.Item
-        title="Check for Updates"
-        subtitle={describeResult(data, loading)}
-        icon={Icon.Download}
-        actions={
-          <ActionPanel>
-            <Action title="Check Again" icon={Icon.Download} onAction={() => run()} />
-          </ActionPanel>
-        }
-      />
-    </List>
+    <Detail
+      navigationTitle="Check Update"
+      markdown={renderDetail(data, loading)}
+      actions={
+        <ActionPanel>
+          <Action title="Check Again" icon={Icon.Download} onAction={() => run()} />
+        </ActionPanel>
+      }
+    />
   );
 }
 

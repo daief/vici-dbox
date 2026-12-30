@@ -16,8 +16,8 @@ const API_VERSION = '2022-11-28';
 
 export type UpdateCheckResult =
   | { status: 'skipped'; reason: string }
-  | { status: 'up-to-date'; current: string; latest: string }
-  | { status: 'updated'; from: string; to: string }
+  | { status: 'up-to-date'; current: string; latest: string; publishedAt?: string }
+  | { status: 'updated'; from: string; to: string; publishedAt?: string }
   | { status: 'failed'; message: string };
 
 interface ReleaseAsset {
@@ -27,6 +27,7 @@ interface ReleaseAsset {
 
 interface Release {
   tag_name: string;
+  published_at?: string | null;
   assets: ReleaseAsset[];
 }
 
@@ -229,8 +230,9 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
     if (!parseVersion(latest)) {
       return { status: 'failed', message: `Invalid release tag: ${release.tag_name}` };
     }
+    const publishedAt = release.published_at ?? undefined;
     if (!isNewerVersion(latest, current)) {
-      return { status: 'up-to-date', current, latest };
+      return { status: 'up-to-date', current, latest, publishedAt };
     }
     const asset = release.assets.find(item => item.name === ASSET_NAME);
     const checksumAsset = release.assets.find(item => item.name === CHECKSUM_ASSET_NAME);
@@ -238,7 +240,7 @@ export async function checkForUpdate(): Promise<UpdateCheckResult> {
       return { status: 'failed', message: `Release ${release.tag_name} is missing ${ASSET_NAME} or ${CHECKSUM_ASSET_NAME}` };
     }
     await downloadAndReplace(installDir, latest, asset, checksumAsset);
-    return { status: 'updated', from: current, to: latest };
+    return { status: 'updated', from: current, to: latest, publishedAt };
   } catch (error) {
     return { status: 'failed', message: error instanceof Error ? error.message : String(error) };
   }
