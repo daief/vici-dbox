@@ -1,4 +1,4 @@
-import { Action, ActionPanel, Icon, List, open, useNavigation } from '@vicinae/api';
+import { Action, ActionPanel, Icon, List, open, showToast, Toast, useNavigation } from '@vicinae/api';
 import { useMemoizedFn } from 'ahooks';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -11,6 +11,8 @@ import { pathConverterCommand } from './sub-commands/path-converter';
 import { gitCloneCommand } from './sub-commands/git-clone';
 import { calendarCommand } from './sub-commands/calendar';
 import { keroCommand } from './sub-commands/kero';
+import { checkUpdateCommand } from './sub-commands/check-update';
+import { checkForUpdate } from './cmn/updater';
 
 const baseMenuItems: ISubCommandConfig[] = [
   projectsCommand,
@@ -19,6 +21,7 @@ const baseMenuItems: ISubCommandConfig[] = [
   gitCloneCommand,
   calendarCommand,
   keroCommand,
+  checkUpdateCommand,
   ...quickOpenUrlCommands,
 ];
 
@@ -76,6 +79,18 @@ export default function DboxCommand() {
     addItem: addToRecent,
     isIniting,
   } = useRecentItems<string>('dbox/recent-commands', item => item);
+
+  useEffect(() => {
+    checkForUpdate().then(result => {
+      if (result.status === 'updated') {
+        showToast({
+          style: Toast.Style.Success,
+          title: `Dbox updated to v${result.to}`,
+          message: 'Reopen Dbox to use the new version',
+        });
+      }
+    });
+  }, []);
 
   // 解析搜索文本
   const { filterQuery, param } = useMemo(() => parseSearchText(rawSearchText), [rawSearchText]);
